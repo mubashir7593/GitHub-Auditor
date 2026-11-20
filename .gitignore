@@ -1,0 +1,36 @@
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Node.js
+node_modules/
+.next/
+out/
+dist/
+.vercel/
+
+# Environment and secrets
+*.pem
+*.key
+secrets/
+
+# Database files
+*.sqlite3
+*.db
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Operating system and editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
