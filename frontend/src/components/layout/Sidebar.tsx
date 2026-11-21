@@ -2,15 +2,38 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 
 const navigation = [
-  { title: "Overview", href: "/", icon: "▦" },
+  { title: "Overview", href: "/dashboard", icon: "▦" },
   { title: "Repositories", href: "/repositories", icon: "◈" },
   { title: "Pull Requests", href: "/pull-requests", icon: "⑂" },
   { title: "Settings", href: "/settings", icon: "⚙" },
 ];
 
 export default function Sidebar() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(false);
+
+  async function handleLogout() {
+    setLoading(true);
+
+    const supabase = createClient();
+
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      setLoading(false);
+      alert("Logout failed: " + error.message);
+      return;
+    }
+
+    router.replace("/login");
+    router.refresh();
+  }
+
   return (
     <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col border-r border-slate-800 bg-slate-950 text-white">
 
@@ -65,6 +88,14 @@ export default function Sidebar() {
         <p className="mt-4 text-xs text-slate-500">
           Version 1.0.0
         </p>
+
+        <button
+          onClick={handleLogout}
+          disabled={loading}
+          className="mt-5 w-full rounded-lg border border-red-500/30 px-4 py-3 text-sm font-semibold text-red-400 transition hover:bg-red-500/10 disabled:opacity-50"
+        >
+          {loading ? "Logging out..." : "↪ Logout"}
+        </button>
       </div>
 
     </aside>
