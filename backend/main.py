@@ -4,6 +4,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 # Import GitHub API router
 from app.routes.github import router as github_router
+from app.routes.database import router as database_router
+
+from app.core.security import get_current_user
+from fastapi import Depends
 
 
 # Initialize FastAPI application
@@ -30,6 +34,9 @@ app.add_middleware(
 
 # Register GitHub API routes
 app.include_router(github_router)
+
+# Register Database API routes
+app.include_router(database_router)
 
 
 # Root endpoint
@@ -64,4 +71,17 @@ def api_info():
             "Pull Request Analysis",
             "AI Code Review"
         ]
+    }
+# Protected authentication test endpoint
+@app.get("/auth/me")
+async def get_my_profile(
+    current_user: dict = Depends(get_current_user)
+):
+    return {
+        "success": True,
+        "message": "Authentication successful",
+        "user": {
+            "id": current_user["id"],
+            "email": current_user.get("email")
+        }
     }

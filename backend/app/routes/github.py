@@ -1,12 +1,23 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, SecretStr, Field
+from starlette.concurrency import run_in_threadpool
+
+from app.core.security import (
+    get_current_user,
+    get_supabase_headers
+)
+from app.core.supabase import supabase_request
 
 from app.services.github_service import (
     verify_github_token,
     get_user_repositories,
     get_repository_contents,
     get_repository_file
+)
+
+from app.services.pull_request_service import (
+    get_repository_pull_requests
 )
 
 from app.services.repository_collector import (
@@ -20,7 +31,8 @@ from app.services.code_chunker import (
 
 router = APIRouter(
     prefix="/github",
-    tags=["GitHub Integration"]
+    tags=["GitHub Integration"],
+    dependencies=[Depends(get_current_user)]
 )
 
 
@@ -58,6 +70,12 @@ class RepositoryChunkRequest(BaseModel):
     overlap: int = Field(default=20, ge=0)
 
 
+class PullRequestRequest(BaseModel):
+    token: SecretStr
+    owner: str
+    repository: str
+
+
 # 1. Connect GitHub account
 
 @router.post("/connect")
@@ -78,19 +96,71 @@ def connect_github(request: GitHubTokenRequest):
         raise HTTPException(status_code=401, detail=str(error))
 
 
-# 2. Fetch user repositories
+# 2. Fetch GitHub repositories and save them in Supabase
 
 @router.post("/repositories")
-def fetch_repositories(request: GitHubTokenRequest):
+async def fetch_repositories(
+    request: GitHubTokenRequest,
+    current_user: dict = Depends(get_current_user),
+    headers: dict = Depends(get_supabase_headers)
+):
 
     token = request.token.get_secret_value()
 
     try:
-        repositories = get_user_repositories(token)
+        repositories = await run_in_threadpool(
+            get_user_repositories,
+            token
+        )
+
+        if not repositories:
+            return {
+                "success": True,
+                "message": "No GitHub repositories found",
+                "total_repositories": 0,
+                "saved_repositories": 0,
+                "repositories": []
+            }
+
+        user_id = current_user["id"]
+
+        database_records = []
+
+        for repo in repositories:
+            database_records.append({
+                "user_id": user_id,
+                "github_repo_id": repo["github_repo_id"],
+                "name": repo["name"],
+                "full_name": repo["full_name"],
+                "description": repo["description"],
+                "language": repo["language"],
+                "stars": repo["stars"],
+                "forks": repo["forks"],
+                "is_private": repo["private"],
+                "html_url": repo["url"],
+                "updated_at_github": repo["updated_at"]
+            })
+
+        database_headers = {
+            **headers,
+            "Prefer": "resolution=merge-duplicates,return=representation"
+        }
+
+        saved_repositories = await supabase_request(
+            table="repositories",
+            method="POST",
+            headers=database_headers,
+            params={
+                "on_conflict": "user_id,github_repo_id"
+            },
+            data=database_records
+        )
 
         return {
             "success": True,
+            "message": "GitHub repositories fetched and saved successfully",
             "total_repositories": len(repositories),
+            "saved_repositories": len(saved_repositories or []),
             "repositories": repositories
         }
 
@@ -98,7 +168,115 @@ def fetch_repositories(request: GitHubTokenRequest):
         raise HTTPException(status_code=400, detail=str(error))
 
 
-# 3. Fetch repository files and folders
+# 3. Fetch pull requests and save them in Supabase
+
+@router.post("/repository/pull-requests")
+async def fetch_and_save_pull_requests(
+    request: PullRequestRequest,
+    current_user: dict = Depends(get_current_user),
+    headers: dict = Depends(get_supabase_headers)
+):
+
+    token = request.token.get_secret_value()
+    user_id = current_user["id"]
+
+    full_name = f"{request.owner}/{request.repository}"
+
+    try:
+        # Step 1: Find this user's repository in Supabase.
+        repositories = await supabase_request(
+            table="repositories",
+            method="GET",
+            headers=headers,
+            params={
+                "select": "id,github_repo_id,full_name",
+                "user_id": f"eq.{user_id}",
+                "full_name": f"eq.{full_name}"
+            }
+        )
+
+        if not repositories:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    "Repository not found in your account. "
+                    "Fetch and save your GitHub repositories first."
+                )
+            )
+
+        repository_id = repositories[0]["id"]
+
+        # Step 2: Fetch pull requests from GitHub.
+        pull_requests = await run_in_threadpool(
+            get_repository_pull_requests,
+            token,
+            request.owner,
+            request.repository
+        )
+
+        if not pull_requests:
+            return {
+                "success": True,
+                "message": "No pull requests found in this repository",
+                "total_pull_requests": 0,
+                "saved_pull_requests": 0,
+                "pull_requests": []
+            }
+
+        # Step 3: Prepare database records.
+        database_records = []
+
+        for pr in pull_requests:
+            database_records.append({
+                "user_id": user_id,
+                "repository_id": repository_id,
+                "github_pr_id": pr["github_pr_id"],
+                "number": pr["number"],
+                "title": pr["title"],
+                "description": pr["description"],
+                "state": pr["state"],
+                "author": pr["author"],
+                "html_url": pr["html_url"],
+                "base_branch": pr["base_branch"],
+                "head_branch": pr["head_branch"],
+                "additions": pr["additions"],
+                "deletions": pr["deletions"],
+                "changed_files": pr["changed_files"],
+                "github_created_at": pr["github_created_at"],
+                "github_updated_at": pr["github_updated_at"],
+                "github_merged_at": pr["github_merged_at"]
+            })
+
+        # Step 4: Save or update pull requests.
+        database_headers = {
+            **headers,
+            "Prefer": "resolution=merge-duplicates,return=representation"
+        }
+
+        saved_pull_requests = await supabase_request(
+            table="pull_requests",
+            method="POST",
+            headers=database_headers,
+            params={
+                "on_conflict": "user_id,github_pr_id"
+            },
+            data=database_records
+        )
+
+        return {
+            "success": True,
+            "message": "Pull requests fetched and saved successfully",
+            "repository": full_name,
+            "total_pull_requests": len(pull_requests),
+            "saved_pull_requests": len(saved_pull_requests or []),
+            "pull_requests": pull_requests
+        }
+
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+# 4. Fetch repository files and folders
 
 @router.post("/repository/contents")
 def fetch_repository_contents(
@@ -127,7 +305,7 @@ def fetch_repository_contents(
         raise HTTPException(status_code=400, detail=str(error))
 
 
-# 4. Read an individual repository file
+# 5. Read an individual repository file
 
 @router.post("/repository/file")
 def fetch_repository_file(
@@ -154,7 +332,7 @@ def fetch_repository_file(
         raise HTTPException(status_code=400, detail=str(error))
 
 
-# 5. Collect repository source files
+# 6. Collect repository source files
 
 @router.post("/repository/collect")
 def collect_repository_source_code(
@@ -180,7 +358,7 @@ def collect_repository_source_code(
         raise HTTPException(status_code=400, detail=str(error))
 
 
-# 6. Collect and chunk repository source code
+# 7. Collect and chunk repository source code
 
 @router.post("/repository/chunk")
 def chunk_repository_source_code(
@@ -190,14 +368,12 @@ def chunk_repository_source_code(
     token = request.token.get_secret_value()
 
     try:
-        # First, collect source files from GitHub
         collection = collect_repository_files(
             token=token,
             owner=request.owner,
             repository=request.repository
         )
 
-        # Then divide collected files into chunks
         chunk_result = chunk_repository_files(
             files=collection["files"],
             chunk_size=request.chunk_size,

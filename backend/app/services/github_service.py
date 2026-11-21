@@ -44,6 +44,7 @@ def get_user_repositories(token: str):
 
         for repo in user.get_repos():
             repositories.append({
+                "github_repo_id": repo.id,
                 "name": repo.name,
                 "full_name": repo.full_name,
                 "description": repo.description,
