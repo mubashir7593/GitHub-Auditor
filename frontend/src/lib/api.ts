@@ -40,7 +40,13 @@ export async function authenticatedFetch(
   });
 
   if (response.status === 401) {
-    throw new Error("Authentication failed. Please log in again.");
+    const errorBody = await response.text();
+
+    console.error("Backend 401 Error:", errorBody);
+
+    throw new Error(
+      `Authentication failed (401): ${errorBody || "No error details returned"}`
+    );
   }
 
   return response;

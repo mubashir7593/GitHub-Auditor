@@ -68,3 +68,49 @@ async def get_user_pull_requests(
         "count": len(pull_requests),
         "pull_requests": pull_requests
     }
+
+@router.get("/repository-index-status")
+async def get_repository_index_status(
+    repository_name: str,
+    connection_id: str,
+    current_user: dict = Depends(get_current_user),
+    headers: dict = Depends(get_supabase_headers)
+):
+    """
+    Check saved code chunks and embedding status
+    for the authenticated user's repository.
+    """
+
+    chunks = await supabase_request(
+        table="code_chunks",
+        method="GET",
+        headers=headers,
+        params={
+            "select": "id,embedding",
+            "user_id": f"eq.{current_user['id']}",
+            "repository_name": f"eq.{repository_name}",
+            "connection_id": f"eq.{connection_id}"
+        }
+    )
+
+    total_chunks = len(chunks or [])
+
+    embedded_chunks = sum(
+        1 for chunk in (chunks or [])
+        if chunk.get("embedding") is not None
+    )
+
+    missing_embeddings = total_chunks - embedded_chunks
+
+    return {
+        "success": True,
+        "repository_name": repository_name,
+        "total_chunks": total_chunks,
+        "embedded_chunks": embedded_chunks,
+        "missing_embeddings": missing_embeddings,
+        "status": (
+            "Completed"
+            if total_chunks > 0 and missing_embeddings == 0
+            else "Incomplete"
+        )
+    }

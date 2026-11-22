@@ -1,53 +1,105 @@
 
-from app.services.code_chunker import chunk_source_code
-
-
-# Sample Python source code
-sample_code = """
-def login(username, password):
-    print("Checking user credentials")
-
-    if username == "admin":
-        print("Welcome admin")
-    else:
-        print("Invalid username")
-
-
-def logout():
-    print("User logged out")
-
-
-def register(username, email):
-    print("Registering new user")
-    print(username)
-    print(email)
-"""
-
-
-# Generate code chunks
-chunks = chunk_source_code(
-    source_code=sample_code,
-    file_path="auth.py",
-    chunk_size=5,
-    overlap=2
+from app.services.code_chunker import (
+    chunk_source_code,
+    chunk_python_code,
+    chunk_repository_files
 )
 
 
-# Display results
-print("\n========== CODE CHUNKING TEST ==========\n")
+# ==========================================
+# TEST 1: LINE-BASED CHUNKING
+# ==========================================
+
+print("\n========== TEST 1: LINE CHUNKING ==========")
+
+sample_code = "\n".join(
+    [f"print('Line {i}')" for i in range(1, 251)]
+)
+
+chunks = chunk_source_code(
+    source_code=sample_code,
+    file_path="test.js",
+    chunk_size=100,
+    overlap=20
+)
 
 print("Total chunks:", len(chunks))
 
 for chunk in chunks:
+    print(
+        chunk["chunk_id"],
+        "| Method:", chunk["chunking_method"],
+        "| Lines:", chunk["total_lines"]
+    )
 
-    print("\n-----------------------------------")
 
-    print("Chunk ID:", chunk["chunk_id"])
-    print("File:", chunk["file_path"])
-    print("Start line:", chunk["start_line"])
-    print("End line:", chunk["end_line"])
+# ==========================================
+# TEST 2: PYTHON AST CHUNKING
+# ==========================================
 
-    print("\nSource Code:")
-    print(chunk["content"])
+print("\n========== TEST 2: PYTHON AST ==========")
 
-print("\n========== TEST COMPLETED ==========")
+python_code = """
+import math
+
+def calculate_area(radius):
+    return math.pi * radius * radius
+
+
+def calculate_square(number):
+    return number * number
+
+
+class Student:
+    def __init__(self, name):
+        self.name = name
+
+    def display(self):
+        print(self.name)
+"""
+
+python_chunks = chunk_python_code(
+    source_code=python_code,
+    file_path="student.py",
+    chunk_size=10,
+    overlap=2
+)
+
+print("Python chunks:", len(python_chunks))
+
+for chunk in python_chunks:
+    print(
+        chunk["chunk_id"],
+        "| Method:", chunk["chunking_method"]
+    )
+
+
+# ==========================================
+# TEST 3: COMPLETE REPOSITORY CHUNKING
+# ==========================================
+
+print("\n========== TEST 3: REPOSITORY ==========")
+
+repository_files = [
+    {
+        "path": "main.py",
+        "content": python_code
+    },
+    {
+        "path": "app.js",
+        "content": "\n".join(
+            [f"console.log({i})" for i in range(1, 151)]
+        )
+    }
+]
+
+result = chunk_repository_files(
+    files=repository_files,
+    chunk_size=100,
+    overlap=20
+)
+
+print("Total files:", result["total_files"])
+print("Total chunks:", result["total_chunks"])
+
+print("\n========== ALL TESTS COMPLETED ==========")

@@ -1,14 +1,21 @@
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 
 # Import GitHub API router
 from app.routes.github import router as github_router
+
+# Import GitHub OAuth router
+from app.routes.github_oauth import router as github_oauth_router
+
+# Import Database API router
 from app.routes.database import router as database_router
 
 from app.core.security import get_current_user
-from fastapi import Depends
 
+from app.routes.audit import router as audit_router
+
+from app.routes.search import router as search_router
 
 # Initialize FastAPI application
 app = FastAPI(
@@ -31,12 +38,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
 # Register GitHub API routes
 app.include_router(github_router)
 
+# Register GitHub OAuth routes
+app.include_router(github_oauth_router)
+
 # Register Database API routes
 app.include_router(database_router)
+
+# Register AI Security Audit routes
+app.include_router(audit_router)
+# Register Semantic Code Search routes
+app.include_router(search_router)
 
 
 # Root endpoint
@@ -72,6 +86,8 @@ def api_info():
             "AI Code Review"
         ]
     }
+
+
 # Protected authentication test endpoint
 @app.get("/auth/me")
 async def get_my_profile(
